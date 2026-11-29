@@ -1,0 +1,12 @@
+# Dados operacionais e relatórios que podem conter dados de clientes
+/data/
+/logs/
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+
+# Cache Python
+__pycache__/
+*.py[cod]
