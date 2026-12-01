@@ -31,3 +31,10 @@ Este arquivo registra as regras vigentes para orientar a automação.
 
 - A proposta anterior de classificar, descontar ou notificar possíveis atendimentos duplicados foi retirada da automação por decisão do usuário, após gerar muitos falsos positivos na validação manual.
 - Os registros do SGT não devem ser removidos ou ter seus valores/quantidades ajustados com base apenas em valores monetários repetidos.
+
+## Resumo quando não houver falhas novas
+
+- Uma falha crítica detectada pela primeira vez na execução conta como nova mesmo durante a carência de 24 horas; nesse caso não enviar o resumo de ausência de falhas novas.
+- Se não houver novas detecções nem falhas que estejam vencendo a carência para notificação, gerar um JSON de resumo com `total_novas_falhas = 0` e `falhas = []`, para disparar o email de “Nenhuma nova falha encontrada”.
+- O email deve informar a quantidade de propostas com falha ainda não resolvida em execuções anteriores. Contar códigos de proposta distintos nos estados `PENDENTE_CARENCIA` e `FALHA_NOTIFICADA`; excluir as `RESOLVIDA`.
+- Falhas novas que ainda estão na carência continuam seguindo a regra atual de notificação após 24 horas.

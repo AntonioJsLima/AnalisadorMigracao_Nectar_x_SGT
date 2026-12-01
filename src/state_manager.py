@@ -48,6 +48,7 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
 
     df_hist = load_or_create_history()
     novas_falhas = []
+    novas_deteccoes = set()
 
     # Dicionário do histórico para busca rápida
     hist_dict = {}
@@ -79,6 +80,7 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
 
                 if status_atual_vida == "RESOLVIDA":
                     # Reincidência
+                    novas_deteccoes.add(cod)
                     df_hist.at[idx, "status_vida"] = "PENDENTE_CARENCIA"
                     df_hist.at[idx, "cod_proposta"] = cod_exibicao
                     df_hist.at[idx, "tipo_falha"] = status_auditoria
@@ -141,6 +143,7 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
 
             else:
                 # Novo registro de falha detectada
+                novas_deteccoes.add(cod)
                 if notificar_todas:
                     status_vida_inicial = "FALHA_NOTIFICADA"
                     data_notif_inicial = now_str
@@ -212,12 +215,34 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
     safe_to_csv(df_hist, STATE_FILE)
     print(f"[STATE] Histórico persistido em: {STATE_FILE.name}")
 
-    # Propostas fora da população de conciliação também não devem aparecer no
-    # BI como erros antigos. Mantemos o histórico persistido sem apagá-lo.
+    # Monta a lista de propostas ainda abertas para enviar no JSON do alerta.
+    # Exclui propostas fora da população auditada e remove códigos duplicados.
     excluded_codes = {clean_proposal_code(code) for code in (propostas_excluidas or set())}
     excluded_codes.discard("")
+    status_abertos = df_hist["status_vida"].astype(str).str.strip().isin(
+        ["PENDENTE_CARENCIA", "FALHA_NOTIFICADA"]
+    )
+    hist_codes = df_hist["cod_proposta"].apply(clean_proposal_code)
+    mask_pendentes = status_abertos & hist_codes.ne("") & ~hist_codes.isin(excluded_codes)
+    df_pendentes = df_hist.loc[mask_pendentes].copy()
+    df_pendentes["_cod_normalizado"] = hist_codes.loc[mask_pendentes]
+    df_pendentes.drop_duplicates(subset=["_cod_normalizado"], keep="last", inplace=True)
+
+    falhas_anteriores_abertas = []
+    for _, hist_row in df_pendentes.iterrows():
+        falhas_anteriores_abertas.append({
+            "cod_proposta": format_proposal_code(hist_row.get("cod_proposta", "")),
+            "razao_social": str(hist_row.get("razao_social", "")),
+            "unidade_executora": str(hist_row.get("unidade_executora", "")),
+            "tipo_servico": str(hist_row.get("tipo_servico", "")),
+            "tipo_falha": str(hist_row.get("tipo_falha", "")),
+            "primeira_deteccao": str(hist_row.get("primeira_deteccao", "")),
+        })
+    qtd_falhas_anteriores = len(falhas_anteriores_abertas)
+
+    # Propostas fora da população de conciliação também não devem aparecer no
+    # BI como erros antigos. Mantemos o histórico persistido sem apagá-lo.
     if excluded_codes and not df_hist.empty:
-        hist_codes = df_hist["cod_proposta"].apply(clean_proposal_code)
         df_hist_bi = df_hist.loc[~hist_codes.isin(excluded_codes)].copy()
     else:
         df_hist_bi = df_hist
@@ -225,4 +250,9 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
     merged_df["em_carencia"] = em_carencia_list
     merged_df["status_vida"] = status_vida_consolidado
 
-    return merged_df, novas_falhas, df_hist_bi
+    resumo_execucao = {
+        "qtd_novas_deteccoes": len(novas_deteccoes),
+        "qtd_falhas_anteriores_abertas": qtd_falhas_anteriores,
+        "falhas_anteriores_abertas": falhas_anteriores_abertas,
+    }
+    return merged_df, novas_falhas, df_hist_bi, resumo_execucao

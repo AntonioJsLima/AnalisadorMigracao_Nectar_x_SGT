@@ -7,15 +7,22 @@
   "usar_mock": false,
   "agendamento": {
     "ativo": true,
-    "dias_semana": ["segunda", "terca", "quarta", "quinta", "sexta"],
-    "horarios": ["07:00", "13:00", "18:00"],
-    "tolerancia_minutos": 15,
-    "executar_se_atrasado": true
+    "dias_semana": [
+      "segunda",
+      "terca",
+      "quarta",
+      "quinta",
+      "sexta"
+    ],
+    "horario_inicio": "07:00"
   },
   "carencia_horas": 24,
   "base_carencia": "primeira_deteccao",
-  "tolerancia_financeira_reais": 1.00,
-  "status_descartados_sgt": ["cancelado", "recusado"],
+  "tolerancia_financeira_reais": 1.0,
+  "status_descartados_sgt": [
+    "cancelado",
+    "recusado"
+  ],
   "alertas": {
     "destinatario_para": "antonioneto.est@fieg.com.br",
     "destinatario_cc": "guilhermealves.senai@fieg.com.br"

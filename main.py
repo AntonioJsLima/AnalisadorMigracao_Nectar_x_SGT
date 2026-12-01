@@ -39,43 +39,41 @@ def deve_executar_agendamento(force=False):
     now = datetime.now()
     dia_semana_str = DIAS_SEMANA_MAP.get(now.weekday())
 
-    # 1. Checa dia da semana permitido
+    # Só executa de segunda a sexta.
     dias_permitidos = [d.lower().strip() for d in agendamento.get("dias_semana", [])]
     if dia_semana_str not in dias_permitidos:
         return False, None
 
-    # 2. Checa horários configurados
-    horarios_alvo = agendamento.get("horarios", ["07:00", "13:00", "18:00"])
-    tolerancia = agendamento.get("tolerancia_minutos", 15)
-
-    slot_encontrado = None
-    for h_str in horarios_alvo:
-        try:
-            h_hora, h_min = map(int, h_str.split(":"))
-            alvo_dt = now.replace(hour=h_hora, minute=h_min, second=0, microsecond=0)
-            diff_min = abs((now - alvo_dt).total_seconds()) / 60.0
-            if diff_min <= tolerancia:
-                slot_encontrado = h_str
-                break
-        except ValueError:
-            continue
-
-    if not slot_encontrado:
+    # A partir do horário de início, tenta em cada disparo até obter sucesso.
+    horario_inicio = agendamento.get("horario_inicio", "07:00")
+    try:
+        h_hora, h_min = map(int, horario_inicio.split(":"))
+        inicio_dt = now.replace(hour=h_hora, minute=h_min, second=0, microsecond=0)
+    except (ValueError, TypeError):
+        print(f"[SCHEDULER] Horário de início inválido: {horario_inicio!r}.")
         return False, None
 
-    # 3. Trava de execução por slot (Lock File)
+    if now < inicio_dt:
+        return False, None
+
+    # Só bloqueia novas tentativas depois que uma execução terminou com sucesso hoje.
     hoje_str = now.strftime("%Y-%m-%d")
     if LAST_RUN_FILE.exists():
         try:
             with open(LAST_RUN_FILE, "r", encoding="utf-8") as f:
                 last_data = json.load(f)
-            if last_data.get("data") == hoje_str and last_data.get("slot") == slot_encontrado:
-                # Já rodou neste mesmo slot hoje
+            hora_ultima_execucao = str(last_data.get("hora", ""))
+            if (
+                last_data.get("data") == hoje_str
+                and last_data.get("status") == "SUCESSO"
+                and hora_ultima_execucao >= horario_inicio
+            ):
+                print("[SCHEDULER] A execução diária já foi concluída com sucesso.")
                 return False, None
         except Exception:
             pass
 
-    return True, slot_encontrado
+    return True, horario_inicio
 
 def registrar_lock(slot):
     now = datetime.now()
@@ -112,14 +110,19 @@ def run_pipeline(force=False):
         merged_df = reconcile(df_nectar, df_sgt)
 
         # 4. Máquina de Estados e MTTR
-        merged_df, novas_falhas, df_hist = update_lifecycle_and_state(
+        merged_df, novas_falhas, df_hist, resumo_execucao = update_lifecycle_and_state(
             merged_df,
             notificar_todas=force,
             propostas_excluidas=propostas_excluidas,
         )
 
         # 5. Notificação (Power Automate)
-        trigger_alerts(novas_falhas)
+        trigger_alerts(
+            novas_falhas,
+            sem_novas_falhas=(resumo_execucao["qtd_novas_deteccoes"] == 0),
+            qtd_falhas_anteriores=resumo_execucao["qtd_falhas_anteriores_abertas"],
+            falhas_anteriores_abertas=resumo_execucao["falhas_anteriores_abertas"],
+        )
 
         # 6. Exportação para Power BI
         export_for_powerbi(merged_df, df_hist)
