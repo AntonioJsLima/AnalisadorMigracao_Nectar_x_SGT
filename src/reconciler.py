@@ -1,6 +1,6 @@
 import pandas as pd
 from config.settings import STATUS_DESCARTADOS_SGT, TOLERANCIA_VALOR
-from src.extractors import format_proposal_code
+from src.extractors import format_proposal_code, parse_currency
 
 
 def reconcile(df_nectar, df_sgt):
@@ -31,17 +31,30 @@ def reconcile(df_nectar, df_sgt):
     nectar_agg["CodProposta_Formatado"] = nectar_agg["CodProposta_Limpo"].apply(format_proposal_code)
 
     # Valores ativos continuam excluindo cancelados e recusados.
+    if "NmrReceitaEstimada" in sgt.columns:
+        raw_estimativa = sgt["NmrReceitaEstimada"]
+        sgt["NmrReceitaEstimada_Num"] = raw_estimativa.apply(parse_currency)
+        sgt["NmrReceitaEstimada_Preenchida"] = (
+            raw_estimativa.notna() & raw_estimativa.astype(str).str.strip().ne("")
+        )
+    else:
+        sgt["NmrReceitaEstimada_Num"] = 0.0
+        sgt["NmrReceitaEstimada_Preenchida"] = False
+
     sgt_active = sgt[sgt["Eh_Atendimento_Ativo"]].copy()
     if not sgt_active.empty:
         active_agg = sgt_active.groupby("DescProposta_Limpo").agg(
             valor_sgt_total=("Valor_Num", "sum"),
+            valor_sgt_receita_estimada=("NmrReceitaEstimada_Num", "sum"),
+            qtd_receita_estimada_sgt=("NmrReceitaEstimada_Preenchida", "sum"),
             qtd_atend_sgt=("Valor_Num", "count"),
             valor_sgt_financeiro=("VlrFinanceiro_Num", "sum"),
             valor_sgt_economico=("VlrEconomico_Num", "sum"),
         ).reset_index()
     else:
         active_agg = pd.DataFrame(columns=[
-            "DescProposta_Limpo", "valor_sgt_total", "qtd_atend_sgt",
+            "DescProposta_Limpo", "valor_sgt_total", "valor_sgt_receita_estimada",
+            "qtd_receita_estimada_sgt", "qtd_atend_sgt",
             "valor_sgt_financeiro", "valor_sgt_economico",
         ])
 
@@ -61,9 +74,12 @@ def reconcile(df_nectar, df_sgt):
         ])
 
     sgt_agg = evidence_agg.merge(active_agg, on="DescProposta_Limpo", how="left")
-    for col in ("valor_sgt_total", "qtd_atend_sgt", "valor_sgt_financeiro", "valor_sgt_economico"):
+    for col in ("valor_sgt_total", "valor_sgt_receita_estimada", "qtd_receita_estimada_sgt",
+                "qtd_atend_sgt", "valor_sgt_financeiro", "valor_sgt_economico"):
         sgt_agg[col] = sgt_agg[col].fillna(0)
-    for col in ("qtd_atend_sgt", "qtd_migracao_sgt", "qtd_atend_cancelado_sgt"):
+    for col in (
+        "qtd_atend_sgt", "qtd_receita_estimada_sgt", "qtd_migracao_sgt", "qtd_atend_cancelado_sgt"
+    ):
         sgt_agg[col] = sgt_agg[col].astype(int)
     sgt_agg["valor_sgt_soma_fin_econ"] = sgt_agg["valor_sgt_financeiro"] + sgt_agg["valor_sgt_economico"]
 
@@ -77,10 +93,13 @@ def reconcile(df_nectar, df_sgt):
     )
     for col in (
         "qtd_atend_sgt", "qtd_migracao_sgt", "qtd_atend_cancelado_sgt",
-        "valor_sgt_total", "valor_sgt_financeiro", "valor_sgt_economico", "valor_sgt_soma_fin_econ",
+        "valor_sgt_total", "valor_sgt_receita_estimada", "qtd_receita_estimada_sgt",
+        "valor_sgt_financeiro", "valor_sgt_economico", "valor_sgt_soma_fin_econ",
     ):
         merged[col] = merged[col].fillna(0)
-    for col in ("qtd_atend_sgt", "qtd_migracao_sgt", "qtd_atend_cancelado_sgt"):
+    for col in (
+        "qtd_atend_sgt", "qtd_receita_estimada_sgt", "qtd_migracao_sgt", "qtd_atend_cancelado_sgt"
+    ):
         merged[col] = merged[col].astype(int)
     merged["status_sgt"] = merged["status_sgt"].fillna("NAO_LOCALIZADO")
 
@@ -96,6 +115,9 @@ def reconcile(df_nectar, df_sgt):
         v_fin = round(row["valor_sgt_financeiro"], 2)
         v_eco = round(row["valor_sgt_economico"], 2)
         v_soma = round(row["valor_sgt_soma_fin_econ"], 2)
+        v_receita_estimada = round(row["valor_sgt_receita_estimada"], 2)
+        qtd_receita_estimada_sgt = int(row["qtd_receita_estimada_sgt"])
+        qtd_atend_sgt = int(row["qtd_atend_sgt"])
         qtd_nectar = int(row["qtd_itens_nectar"])
         qtd_migracao_sgt = int(row["qtd_migracao_sgt"])
         qtd_cancelados = int(row["qtd_atend_cancelado_sgt"])
@@ -124,7 +146,13 @@ def reconcile(df_nectar, df_sgt):
         bate_fin = abs(v_nectar - v_fin) <= TOLERANCIA_VALOR
         bate_eco = abs(v_nectar - v_eco) <= TOLERANCIA_VALOR
         bate_soma = abs(v_nectar - v_soma) <= TOLERANCIA_VALOR
-        if bate_valor or bate_fin or bate_eco or bate_soma:
+        bate_receita_estimada = (
+            qtd_atend_sgt > 0
+            and qtd_receita_estimada_sgt == qtd_atend_sgt
+            and abs(v_nectar - v_receita_estimada) <= TOLERANCIA_VALOR
+            and not (qtd_nectar > qtd_migracao_sgt and v_nectar > v_sgt)
+        )
+        if bate_valor or bate_fin or bate_eco or bate_soma or bate_receita_estimada:
             status_list.append("CONCILIADA_OK")
             divergencia_flag_list.append(False)
             alarme_critico_list.append(False)

@@ -10,3 +10,6 @@
 # Cache Python
 __pycache__/
 *.py[cod]
+
+# Auxiliar local do Agendador de Tarefas
+/executar_auditoria_oculto.vbs
