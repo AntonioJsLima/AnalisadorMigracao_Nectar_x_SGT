@@ -16,8 +16,6 @@
     ],
     "horario_inicio": "07:00"
   },
-  "carencia_horas": 24,
-  "base_carencia": "primeira_deteccao",
   "tolerancia_financeira_reais": 1.0,
   "status_descartados_sgt": [
     "cancelado",

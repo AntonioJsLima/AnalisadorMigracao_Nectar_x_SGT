@@ -2,7 +2,7 @@ import os
 from datetime import datetime
 import pandas as pd
 from pathlib import Path
-from config.settings import STATE_FILE, CARENCIA_HORAS
+from config.settings import STATE_FILE
 from src.extractors import clean_proposal_code, format_proposal_code
 
 def format_dt(dt):
@@ -41,8 +41,8 @@ def load_or_create_history():
     else:
         return pd.DataFrame(columns=columns)
 
-def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_excluidas=None):
-    print(f"[STATE] Processando máquina de estados e carência (notificar_todas={notificar_todas})...")
+def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
+    print("[STATE] Processando máquina de estados sem período de carência...")
     now = datetime.now()
     now_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
@@ -58,8 +58,12 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
             if normalized_code:
                 hist_dict[normalized_code] = idx
 
-    em_carencia_list = []
     status_vida_consolidado = []
+    codigos_abertos_antes = {
+        cod for cod, idx in hist_dict.items()
+        if str(df_hist.at[idx, "status_vida"]).strip()
+        in {"PENDENTE_CARENCIA", "FALHA_NOTIFICADA"}
+    }
 
     for _, row in merged_df.iterrows():
         cod = str(row["CodProposta_Limpo"]).strip()
@@ -81,75 +85,16 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
                 if status_atual_vida == "RESOLVIDA":
                     # Reincidência
                     novas_deteccoes.add(cod)
-                    df_hist.at[idx, "status_vida"] = "PENDENTE_CARENCIA"
+                    df_hist.at[idx, "status_vida"] = "FALHA_NOTIFICADA"
                     df_hist.at[idx, "cod_proposta"] = cod_exibicao
                     df_hist.at[idx, "tipo_falha"] = status_auditoria
                     df_hist.at[idx, "tipo_servico"] = tipo_servico
                     df_hist.at[idx, "primeira_deteccao"] = now_str
                     df_hist.at[idx, "ultimo_check"] = now_str
-                    df_hist.at[idx, "data_notificacao"] = ""
+                    df_hist.at[idx, "data_notificacao"] = now_str
                     df_hist.at[idx, "data_resolucao"] = ""
                     df_hist.at[idx, "mttr_horas"] = ""
                     df_hist.at[idx, "sla_cumprido"] = ""
-                    em_carencia_list.append("Sim")
-                    status_vida_consolidado.append("PENDENTE_CARENCIA")
-
-                elif status_atual_vida == "PENDENTE_CARENCIA":
-                    dt_primeira = parse_dt(df_hist.at[idx, "primeira_deteccao"])
-                    horas_passadas = (now - dt_primeira).total_seconds() / 3600.0 if dt_primeira else 0.0
-
-                    df_hist.at[idx, "ultimo_check"] = now_str
-                    df_hist.at[idx, "cod_proposta"] = cod_exibicao
-                    df_hist.at[idx, "tipo_falha"] = status_auditoria
-                    df_hist.at[idx, "tipo_servico"] = tipo_servico
-                    df_hist.at[idx, "valor_total_nectar"] = str(v_nectar)
-                    df_hist.at[idx, "valor_total_sgt"] = str(v_sgt)
-                    df_hist.at[idx, "delta_valor"] = str(delta)
-
-                    if horas_passadas >= CARENCIA_HORAS:
-                        # Venceu carência de 24h -> Notificar
-                        df_hist.at[idx, "status_vida"] = "FALHA_NOTIFICADA"
-                        df_hist.at[idx, "data_notificacao"] = now_str
-                        em_carencia_list.append("Não")
-                        status_vida_consolidado.append("FALHA_NOTIFICADA")
-
-                        novas_falhas.append({
-                            "cod_proposta": cod_exibicao,
-                            "razao_social": razao,
-                            "unidade_executora": unidade,
-                            "tipo_servico": tipo_servico,
-                            "tipo_falha": status_auditoria,
-                            "valor_nectar": v_nectar,
-                            "valor_sgt": v_sgt,
-                            "qtd_atend_sgt": int(row.get("qtd_atend_sgt", 0)),
-                            "delta_valor": delta,
-                            "primeira_deteccao": format_dt(dt_primeira) if dt_primeira else now_str,
-                            "horas_represada": round(horas_passadas, 1)
-                        })
-                    else:
-                        em_carencia_list.append("Sim")
-                        status_vida_consolidado.append("PENDENTE_CARENCIA")
-
-                elif status_atual_vida == "FALHA_NOTIFICADA":
-                    df_hist.at[idx, "ultimo_check"] = now_str
-                    df_hist.at[idx, "cod_proposta"] = cod_exibicao
-                    df_hist.at[idx, "tipo_falha"] = status_auditoria
-                    df_hist.at[idx, "tipo_servico"] = tipo_servico
-                    df_hist.at[idx, "valor_total_nectar"] = str(v_nectar)
-                    df_hist.at[idx, "valor_total_sgt"] = str(v_sgt)
-                    df_hist.at[idx, "delta_valor"] = str(delta)
-                    em_carencia_list.append("Não")
-                    status_vida_consolidado.append("FALHA_NOTIFICADA")
-
-            else:
-                # Novo registro de falha detectada
-                novas_deteccoes.add(cod)
-                if notificar_todas:
-                    status_vida_inicial = "FALHA_NOTIFICADA"
-                    data_notif_inicial = now_str
-                    em_carencia_list.append("Não")
-                    status_vida_consolidado.append("FALHA_NOTIFICADA")
-
                     novas_falhas.append({
                         "cod_proposta": cod_exibicao,
                         "razao_social": razao,
@@ -163,11 +108,54 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
                         "primeira_deteccao": now_str,
                         "horas_represada": 0.0
                     })
-                else:
-                    status_vida_inicial = "PENDENTE_CARENCIA"
-                    data_notif_inicial = ""
-                    em_carencia_list.append("Sim")
-                    status_vida_consolidado.append("PENDENTE_CARENCIA")
+                    status_vida_consolidado.append("FALHA_NOTIFICADA")
+
+                elif status_atual_vida == "PENDENTE_CARENCIA":
+                    dt_primeira = parse_dt(df_hist.at[idx, "primeira_deteccao"])
+                    df_hist.at[idx, "ultimo_check"] = now_str
+                    df_hist.at[idx, "cod_proposta"] = cod_exibicao
+                    df_hist.at[idx, "tipo_falha"] = status_auditoria
+                    df_hist.at[idx, "tipo_servico"] = tipo_servico
+                    df_hist.at[idx, "valor_total_nectar"] = str(v_nectar)
+                    df_hist.at[idx, "valor_total_sgt"] = str(v_sgt)
+                    df_hist.at[idx, "delta_valor"] = str(delta)
+
+                    # Converte registros legados pendentes e os notifica agora.
+                    df_hist.at[idx, "status_vida"] = "FALHA_NOTIFICADA"
+                    df_hist.at[idx, "data_notificacao"] = now_str
+                    horas_passadas = (now - dt_primeira).total_seconds() / 3600.0 if dt_primeira else 0.0
+                    novas_deteccoes.add(cod)
+                    novas_falhas.append({
+                        "cod_proposta": cod_exibicao,
+                        "razao_social": razao,
+                        "unidade_executora": unidade,
+                        "tipo_servico": tipo_servico,
+                        "tipo_falha": status_auditoria,
+                        "valor_nectar": v_nectar,
+                        "valor_sgt": v_sgt,
+                        "qtd_atend_sgt": int(row.get("qtd_atend_sgt", 0)),
+                        "delta_valor": delta,
+                        "primeira_deteccao": format_dt(dt_primeira) if dt_primeira else now_str,
+                        "horas_represada": round(horas_passadas, 1)
+                    })
+                    status_vida_consolidado.append("FALHA_NOTIFICADA")
+
+                elif status_atual_vida == "FALHA_NOTIFICADA":
+                    df_hist.at[idx, "ultimo_check"] = now_str
+                    df_hist.at[idx, "cod_proposta"] = cod_exibicao
+                    df_hist.at[idx, "tipo_falha"] = status_auditoria
+                    df_hist.at[idx, "tipo_servico"] = tipo_servico
+                    df_hist.at[idx, "valor_total_nectar"] = str(v_nectar)
+                    df_hist.at[idx, "valor_total_sgt"] = str(v_sgt)
+                    df_hist.at[idx, "delta_valor"] = str(delta)
+                    status_vida_consolidado.append("FALHA_NOTIFICADA")
+
+            else:
+                # Novo registro de falha detectada
+                novas_deteccoes.add(cod)
+                status_vida_inicial = "FALHA_NOTIFICADA"
+                data_notif_inicial = now_str
+                status_vida_consolidado.append("FALHA_NOTIFICADA")
 
                 novo_registro = {
                     "cod_proposta": cod_exibicao,
@@ -188,9 +176,21 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
                 }
                 df_hist = pd.concat([df_hist, pd.DataFrame([novo_registro])], ignore_index=True)
                 hist_dict[cod] = len(df_hist) - 1
+                novas_falhas.append({
+                    "cod_proposta": cod_exibicao,
+                    "razao_social": razao,
+                    "unidade_executora": unidade,
+                    "tipo_servico": tipo_servico,
+                    "tipo_falha": status_auditoria,
+                    "valor_nectar": v_nectar,
+                    "valor_sgt": v_sgt,
+                    "qtd_atend_sgt": int(row.get("qtd_atend_sgt", 0)),
+                    "delta_valor": delta,
+                    "primeira_deteccao": now_str,
+                    "horas_represada": 0.0
+                })
 
         else:
-            em_carencia_list.append("Não")
             status_vida_consolidado.append("INTEGRADA_OK")
 
             if cod in hist_dict:
@@ -224,6 +224,9 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
     )
     hist_codes = df_hist["cod_proposta"].apply(clean_proposal_code)
     mask_pendentes = status_abertos & hist_codes.ne("") & ~hist_codes.isin(excluded_codes)
+    novos_codigos = {clean_proposal_code(f.get("cod_proposta", "")) for f in novas_falhas}
+    codigos_anteriores = codigos_abertos_antes - novos_codigos
+    mask_pendentes &= hist_codes.isin(codigos_anteriores)
     df_pendentes = df_hist.loc[mask_pendentes].copy()
     df_pendentes["_cod_normalizado"] = hist_codes.loc[mask_pendentes]
     df_pendentes.drop_duplicates(subset=["_cod_normalizado"], keep="last", inplace=True)
@@ -247,7 +250,6 @@ def update_lifecycle_and_state(merged_df, notificar_todas=False, propostas_exclu
     else:
         df_hist_bi = df_hist
 
-    merged_df["em_carencia"] = em_carencia_list
     merged_df["status_vida"] = status_vida_consolidado
 
     resumo_execucao = {

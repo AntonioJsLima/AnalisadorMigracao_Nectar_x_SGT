@@ -35,8 +35,6 @@ BI_FATO_CONCILIACAO = BI_OUTPUT_DIR / "fato_conciliacao_propostas.csv"
 BI_DIM_HISTORICO = BI_OUTPUT_DIR / "dim_inconsistencias_historico.csv"
 
 # Regras de negócio
-CARENCIA_HORAS = CONFIG.get("carencia_horas", 24)
-BASE_CARENCIA = CONFIG.get("base_carencia", "primeira_deteccao")
 TOLERANCIA_VALOR = float(CONFIG.get("tolerancia_financeira_reais", 1.00))
 STATUS_DESCARTADOS_SGT = [s.lower().strip() for s in CONFIG.get("status_descartados_sgt", ["cancelado", "recusado"])]
 

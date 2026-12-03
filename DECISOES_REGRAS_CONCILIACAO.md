@@ -32,9 +32,12 @@ Este arquivo registra as regras vigentes para orientar a automação.
 - A proposta anterior de classificar, descontar ou notificar possíveis atendimentos duplicados foi retirada da automação por decisão do usuário, após gerar muitos falsos positivos na validação manual.
 - Os registros do SGT não devem ser removidos ou ter seus valores/quantidades ajustados com base apenas em valores monetários repetidos.
 
-## Resumo quando não houver falhas novas
+## Detecção e notificação de falhas (decisão vigente em 03/12/2026)
 
-- Uma falha crítica detectada pela primeira vez na execução conta como nova mesmo durante a carência de 24 horas; nesse caso não enviar o resumo de ausência de falhas novas.
-- Se não houver novas detecções nem falhas que estejam vencendo a carência para notificação, gerar um JSON de resumo com `total_novas_falhas = 0` e `falhas = []`, para disparar o email de “Nenhuma nova falha encontrada”.
-- O email deve informar a quantidade de propostas com falha ainda não resolvida em execuções anteriores. Contar códigos de proposta distintos nos estados `PENDENTE_CARENCIA` e `FALHA_NOTIFICADA`; excluir as `RESOLVIDA`.
-- Falhas novas que ainda estão na carência continuam seguindo a regra atual de notificação após 24 horas.
+- A carência foi removida: toda divergência crítica detectada é registrada como `FALHA_NOTIFICADA` e incluída no alerta da mesma execução.
+- Uma falha que continuar aberta permanece no histórico e deve constar no JSON de cada execução concluída; não deve ser reenviada como nova a cada dia.
+- Uma falha que voltar após ter sido resolvida é uma reincidência e deve ser alertada imediatamente.
+- Toda execução concluída gera um JSON, mesmo sem falhas novas. Execuções que não completarem a auditoria não geram resumo de ausência de falhas.
+- A estrutura atual do JSON é preservada. `falhas` contém as ocorrências novas desta execução; `falhas_pendentes_anteriores` contém as que já estavam abertas antes dela. A mesma ocorrência não deve ser contada nos dois grupos.
+- O parâmetro `--force` ignora somente a verificação do agendamento; não altera a classificação das falhas.
+- A antiga regra de carência de 24 horas está supersedida por esta decisão.

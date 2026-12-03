@@ -13,9 +13,6 @@ def trigger_alerts(
 ):
     falhas_anteriores_abertas = falhas_anteriores_abertas or []
     if not novas_falhas:
-        if not sem_novas_falhas:
-            print("[NOTIFIER] Há uma nova detecção ainda em carência; nenhum alerta foi gerado nesta execução.")
-            return None
         print("[NOTIFIER] Nenhuma nova falha encontrada. Gerando resumo com as falhas anteriores abertas.")
 
     novas_falhas = [

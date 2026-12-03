@@ -112,14 +112,13 @@ def run_pipeline(force=False):
         # 4. Máquina de Estados e MTTR
         merged_df, novas_falhas, df_hist, resumo_execucao = update_lifecycle_and_state(
             merged_df,
-            notificar_todas=force,
             propostas_excluidas=propostas_excluidas,
         )
 
         # 5. Notificação (Power Automate)
         trigger_alerts(
             novas_falhas,
-            sem_novas_falhas=(resumo_execucao["qtd_novas_deteccoes"] == 0),
+            sem_novas_falhas=(len(novas_falhas) == 0),
             qtd_falhas_anteriores=resumo_execucao["qtd_falhas_anteriores_abertas"],
             falhas_anteriores_abertas=resumo_execucao["falhas_anteriores_abertas"],
         )

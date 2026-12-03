@@ -56,7 +56,6 @@ def export_for_powerbi(merged_df, df_hist):
         "delta_valor": merged_df["delta_valor"],
         "status_auditoria": merged_df["status_auditoria"],
         "status_vida": merged_df["status_vida"],
-        "em_carencia": merged_df["em_carencia"],
         "status_atendimentos_sgt": merged_df["status_sgt"],
         "data_auditoria": now_str
     })
