@@ -1,6 +1,5 @@
 import json
 from datetime import datetime
-import pandas as pd
 from pathlib import Path
 from config.settings import ALERTS_DIR, ALERT_TO, ALERT_CC
 from src.extractors import format_proposal_code
@@ -47,12 +46,6 @@ def trigger_alerts(
     json_path = ALERTS_DIR / f"alerta_{timestamp_str}.json"
     with open(json_path, "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
-
-    # 2. Grava CSV somente quando há falhas para listar.
-    if novas_falhas:
-        csv_path = ALERTS_DIR / f"alerta_{timestamp_str}.csv"
-        df_alertas = pd.DataFrame(novas_falhas)
-        df_alertas.to_csv(csv_path, sep=";", index=False, encoding="utf-8")
 
     print(f"[NOTIFIER] ALERTA GERADO COM SUCESSO! Arquivo: {json_path.name}")
     print(f"[NOTIFIER] Destinatários: Para: {ALERT_TO} | Cc: {ALERT_CC}")

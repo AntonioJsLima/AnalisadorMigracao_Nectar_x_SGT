@@ -25,7 +25,7 @@ def load_or_create_history():
         "cod_proposta", "razao_social", "unidade_executora", "tipo_servico", "tipo_falha",
         "valor_total_nectar", "valor_total_sgt", "delta_valor",
         "status_vida", "primeira_deteccao", "ultimo_check",
-        "data_notificacao", "data_resolucao", "mttr_horas", "sla_cumprido"
+        "data_notificacao", "data_resolucao", "mttr_horas", "sla_cumprido", "data_aceite_nectar"
     ]
     if STATE_FILE.exists():
         try:
@@ -76,6 +76,10 @@ def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
         razao = str(row["razao_social"])
         unidade = str(row["unidade_executora"])
         tipo_servico = str(row["tipo_servico"]) if "tipo_servico" in row and pd.notna(row["tipo_servico"]) else "STI"
+        data_aceite_nectar = format_dt(row.get("data_aceite_nectar", ""))
+
+        if cod in hist_dict and data_aceite_nectar:
+            df_hist.at[hist_dict[cod], "data_aceite_nectar"] = data_aceite_nectar
 
         if eh_critico:
             if cod in hist_dict:
@@ -100,6 +104,7 @@ def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
                         "razao_social": razao,
                         "unidade_executora": unidade,
                         "tipo_servico": tipo_servico,
+                        "data_aceite_nectar": data_aceite_nectar,
                         "tipo_falha": status_auditoria,
                         "valor_nectar": v_nectar,
                         "valor_sgt": v_sgt,
@@ -130,6 +135,7 @@ def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
                         "razao_social": razao,
                         "unidade_executora": unidade,
                         "tipo_servico": tipo_servico,
+                        "data_aceite_nectar": data_aceite_nectar,
                         "tipo_falha": status_auditoria,
                         "valor_nectar": v_nectar,
                         "valor_sgt": v_sgt,
@@ -162,6 +168,7 @@ def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
                     "razao_social": razao,
                     "unidade_executora": unidade,
                     "tipo_servico": tipo_servico,
+                    "data_aceite_nectar": data_aceite_nectar,
                     "tipo_falha": status_auditoria,
                     "valor_total_nectar": str(v_nectar),
                     "valor_total_sgt": str(v_sgt),
@@ -181,6 +188,7 @@ def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
                     "razao_social": razao,
                     "unidade_executora": unidade,
                     "tipo_servico": tipo_servico,
+                    "data_aceite_nectar": data_aceite_nectar,
                     "tipo_falha": status_auditoria,
                     "valor_nectar": v_nectar,
                     "valor_sgt": v_sgt,
@@ -238,6 +246,7 @@ def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
             "razao_social": str(hist_row.get("razao_social", "")),
             "unidade_executora": str(hist_row.get("unidade_executora", "")),
             "tipo_servico": str(hist_row.get("tipo_servico", "")),
+            "data_aceite_nectar": str(hist_row.get("data_aceite_nectar", "")),
             "tipo_falha": str(hist_row.get("tipo_falha", "")),
             "primeira_deteccao": str(hist_row.get("primeira_deteccao", "")),
         })
