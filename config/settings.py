@@ -167,8 +167,6 @@ SERVICOS_STI_OFICIAIS = [
     "PJ.SEBRAE TORNO PCNC",
     "PLANEJAMENTO E DESENVOLVIMENTO DE COLEÇÕES DE PRODUTOS DE MODA",
     "Plano de Gerenciamento de Resíduos Sólidos, efluentes líquidos e emissões atmosféricas.",
-    "PotencializEE - Consultoria em Eficiência Energética",
-    "POTENCIALIZEE NACIONAL",
     "Projetos de Inovação DN",
     "Projetos em Automação",
     "Prototipagem e Impressão 3D",
