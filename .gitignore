@@ -1,6 +1,8 @@
 # Dados operacionais e relatórios que podem conter dados de clientes
 /data/
 /logs/
+*.pbix
+*.pbit
 
 # Segredos e configuração local
 .env

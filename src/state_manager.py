@@ -2,8 +2,8 @@ import os
 from datetime import datetime
 import pandas as pd
 from pathlib import Path
-from config.settings import STATE_FILE
-from src.extractors import clean_proposal_code, format_proposal_code
+from config.settings import SERVICOS_EXCLUIDOS_HISTORICO, STATE_FILE
+from src.extractors import clean_proposal_code, format_proposal_code, normalize_service_name
 
 def format_dt(dt):
     if pd.isna(dt) or dt is None or dt == "":
@@ -47,6 +47,21 @@ def update_lifecycle_and_state(merged_df, propostas_excluidas=None):
     now_str = now.strftime("%Y-%m-%d %H:%M:%S")
 
     df_hist = load_or_create_history()
+    if not df_hist.empty and "tipo_servico" in df_hist.columns:
+        excluded_service_names = {
+            normalize_service_name(service)
+            for service in SERVICOS_EXCLUIDOS_HISTORICO
+        }
+        excluded_service_rows = df_hist["tipo_servico"].apply(normalize_service_name).isin(
+            excluded_service_names
+        )
+        removed_count = int(excluded_service_rows.sum())
+        if removed_count:
+            df_hist = df_hist.loc[~excluded_service_rows].copy().reset_index(drop=True)
+            print(
+                "[STATE] Removidos do histórico os registros do serviço fora de escopo: "
+                f"{removed_count}."
+            )
     novas_falhas = []
     novas_deteccoes = set()
 

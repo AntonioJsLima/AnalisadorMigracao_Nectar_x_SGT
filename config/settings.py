@@ -198,6 +198,12 @@ SERVICOS_STI_OFICIAIS = [
 
 SERVICOS_STI_SET = {s.strip().lower() for s in SERVICOS_STI_OFICIAIS}
 
+# Serviço retirado do escopo de auditoria. Também removemos suas ocorrências
+# antigas do histórico para que não reapareçam nos CSVs e alertas futuros.
+SERVICOS_EXCLUIDOS_HISTORICO = [
+    "PotencializEE - Consultoria em Eficiência Energética",
+]
+
 # Contatos de Alerta
 ALERT_TO = CONFIG.get("alertas", {}).get("destinatario_para", "antonioneto.est@fieg.com.br")
 ALERT_CC = CONFIG.get("alertas", {}).get("destinatario_cc", "guilhermealves.senai@fieg.com.br")

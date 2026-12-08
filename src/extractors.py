@@ -3,7 +3,11 @@ import re
 import unicodedata
 import pandas as pd
 from pathlib import Path
-from config.settings import STATUS_DESCARTADOS_SGT, SERVICOS_STI_SET
+from config.settings import (
+    SERVICOS_EXCLUIDOS_HISTORICO,
+    SERVICOS_STI_SET,
+    STATUS_DESCARTADOS_SGT,
+)
 
 def clean_proposal_code(val):
     if pd.isna(val):
@@ -119,8 +123,19 @@ def load_nectar_data(filepath):
     # Filtro essencial: Manter APENAS serviços de STI (Soluções em Tecnologia e Inovação)
     if provenda_col:
         qtd_antes_sti = len(df)
-        df["ProVenda_Normalizado"] = df[provenda_col].astype(str).str.strip().str.lower()
-        df = df[df["ProVenda_Normalizado"].isin(SERVICOS_STI_SET)].copy()
+        df["ProVenda_Normalizado"] = df[provenda_col].apply(normalize_service_name)
+        servicos_excluidos = {
+            normalize_service_name(service)
+            for service in SERVICOS_EXCLUIDOS_HISTORICO
+        }
+        servicos_sti_normalizados = {
+            normalize_service_name(service)
+            for service in SERVICOS_STI_SET
+        }
+        df = df[
+            df["ProVenda_Normalizado"].isin(servicos_sti_normalizados)
+            & ~df["ProVenda_Normalizado"].isin(servicos_excluidos)
+        ].copy()
         df["tipo_servico"] = df[provenda_col].astype(str).str.strip()
         qtd_depois_sti = len(df)
         print(f"[EXTRACT] Filtro STI aplicado: {qtd_depois_sti} itens mantidos (descartados {qtd_antes_sti - qtd_depois_sti} itens não-STI / educacionais).")
