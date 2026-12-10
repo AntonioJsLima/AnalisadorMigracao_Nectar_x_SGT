@@ -33,6 +33,7 @@ LAST_RUN_FILE = LOGS_DIR / "last_run.json"
 # Arquivos de saída para o Power BI
 BI_FATO_CONCILIACAO = BI_OUTPUT_DIR / "fato_conciliacao_propostas.csv"
 BI_DIM_HISTORICO = BI_OUTPUT_DIR / "dim_inconsistencias_historico.csv"
+BI_FATO_HISTORICO_EXECUCOES = BI_OUTPUT_DIR / "fato_historico_execucoes.csv"
 
 # Regras de negócio
 TOLERANCIA_VALOR = float(CONFIG.get("tolerancia_financeira_reais", 1.00))

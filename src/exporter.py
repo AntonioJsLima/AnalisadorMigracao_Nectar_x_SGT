@@ -3,9 +3,21 @@ import time
 from datetime import datetime
 import pandas as pd
 from pathlib import Path
-from config.settings import BI_FATO_CONCILIACAO, BI_DIM_HISTORICO
+from config.settings import (
+    BI_FATO_CONCILIACAO,
+    BI_DIM_HISTORICO,
+    BI_FATO_HISTORICO_EXECUCOES,
+)
 
-def safe_to_csv(df, filepath, sep=";", encoding="utf-8", max_retries=5, delay_seconds=2):
+def safe_to_csv(
+    df,
+    filepath,
+    sep=";",
+    encoding="utf-8",
+    max_retries=5,
+    delay_seconds=2,
+    float_format=None,
+):
     """
     Grava o DataFrame em CSV com tentativas (retry) e proteção contra
     bloqueios de arquivo do OneDrive for Business ou do Power BI.
@@ -15,7 +27,10 @@ def safe_to_csv(df, filepath, sep=";", encoding="utf-8", max_retries=5, delay_se
     for attempt in range(1, max_retries + 1):
         try:
             # Tenta gravação direta
-            df.to_csv(path, sep=sep, index=False, encoding=encoding)
+            df.to_csv(
+                path, sep=sep, index=False, encoding=encoding,
+                float_format=float_format,
+            )
             return True
         except (PermissionError, OSError) as e:
             if attempt == max_retries:
@@ -24,7 +39,10 @@ def safe_to_csv(df, filepath, sep=";", encoding="utf-8", max_retries=5, delay_se
                 timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
                 fallback_path = path.parent / f"{path.stem}_{timestamp_str}{path.suffix}"
                 try:
-                    df.to_csv(fallback_path, sep=sep, index=False, encoding=encoding)
+                    df.to_csv(
+                        fallback_path, sep=sep, index=False, encoding=encoding,
+                        float_format=float_format,
+                    )
                     print(f"[AVISO ONEDRIVE/EXCEL] Arquivo '{path.name}' bloqueado por sincronização/leitura. Salvo em: {fallback_path.name}")
                     return False
                 except Exception as ex:
@@ -32,6 +50,86 @@ def safe_to_csv(df, filepath, sep=";", encoding="utf-8", max_retries=5, delay_se
                     return False
             time.sleep(delay_seconds)
     return False
+
+
+HISTORICO_EXECUCOES_COLUNAS = [
+    "data_execucao",
+    "total_propostas_auditadas",
+    "total_conciliadas_ok",
+    "total_falhas_ativas",
+    "taxa_sucesso",
+]
+
+
+def _linha_historico_execucao(data_execucao, total_auditadas, total_ok, falhas_ativas):
+    taxa_sucesso = total_ok / total_auditadas if total_auditadas else None
+    return {
+        "data_execucao": data_execucao,
+        "total_propostas_auditadas": total_auditadas,
+        "total_conciliadas_ok": total_ok,
+        "total_falhas_ativas": falhas_ativas,
+        "taxa_sucesso": taxa_sucesso,
+    }
+
+
+def upsert_historico_execucoes(fato_df, dim_df):
+    """Preserva os marcos anteriores e atualiza o resumo da execução de hoje."""
+    if BI_FATO_HISTORICO_EXECUCOES.exists():
+        try:
+            historico = pd.read_csv(
+                BI_FATO_HISTORICO_EXECUCOES, sep=";", encoding="utf-8-sig"
+            )
+            historico = historico.reindex(columns=HISTORICO_EXECUCOES_COLUNAS)
+        except (pd.errors.EmptyDataError, pd.errors.ParserError):
+            historico = pd.DataFrame(columns=HISTORICO_EXECUCOES_COLUNAS)
+    else:
+        # Marcos validados a partir das bases atuais, já sem o serviço excluído.
+        historico = pd.DataFrame(
+            [
+                _linha_historico_execucao("2026-12-04", 2191, 2142, 49),
+                _linha_historico_execucao("2026-12-07", 2195, 2154, 41),
+            ],
+            columns=HISTORICO_EXECUCOES_COLUNAS,
+        )
+
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    total_auditadas = int(len(fato_df))
+    status = fato_df["status_auditoria"].astype(str).str.strip()
+    total_ok = int(status.isin(["CONCILIADA_OK", "SGT_MAIOR_ADITIVO"]).sum())
+
+    if "status_vida" in dim_df.columns:
+        status_vida = dim_df["status_vida"].astype(str).str.strip().str.upper()
+        falhas_ativas = int(
+            status_vida.isin(["PENDENTE_CARENCIA", "FALHA_NOTIFICADA"]).sum()
+        )
+    else:
+        falhas_ativas = 0
+
+    historico = historico[historico["data_execucao"].astype(str) != hoje]
+    nova_linha = pd.DataFrame(
+        [_linha_historico_execucao(hoje, total_auditadas, total_ok, falhas_ativas)],
+        columns=HISTORICO_EXECUCOES_COLUNAS,
+    )
+    historico = pd.concat([historico, nova_linha], ignore_index=True)
+    historico["data_execucao"] = pd.to_datetime(
+        historico["data_execucao"], errors="coerce"
+    )
+    historico = historico.dropna(subset=["data_execucao"]).sort_values("data_execucao")
+    historico["data_execucao"] = historico["data_execucao"].dt.strftime("%Y-%m-%d")
+    historico = historico[HISTORICO_EXECUCOES_COLUNAS]
+
+    saved = safe_to_csv(
+        historico,
+        BI_FATO_HISTORICO_EXECUCOES,
+        encoding="utf-8-sig",
+        float_format="%.6f",
+    )
+    if saved:
+        print(
+            f"[EXPORTER] Histórico de execuções atualizado: "
+            f"{BI_FATO_HISTORICO_EXECUCOES.name} ({len(historico)} datas)"
+        )
+    return BI_FATO_HISTORICO_EXECUCOES
 
 def export_for_powerbi(merged_df, df_hist):
     print("[EXPORTER] Exportando bases consolidadas para Power BI (.csv)...")
@@ -66,5 +164,8 @@ def export_for_powerbi(merged_df, df_hist):
     dim_df = df_hist.copy()
     safe_to_csv(dim_df, BI_DIM_HISTORICO)
     print(f"[EXPORTER] Dimensão Histórico/MTTR gerada: {BI_DIM_HISTORICO.name} ({len(dim_df)} ocorrências)")
+
+    # 3. Fato diária para tendência no Power BI.
+    upsert_historico_execucoes(fato_df, dim_df)
 
     return BI_FATO_CONCILIACAO, BI_DIM_HISTORICO
